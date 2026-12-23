@@ -307,22 +307,22 @@ jobs:
       matrix:
         include:
           - artifact: whitevpn-desktop-macos-amd64
-            os: macos-latest
+            os: macos-15-intel
             kind: macos
             platform: darwin/amd64
             arch: amd64
           - artifact: whitevpn-desktop-macos-arm64
-            os: macos-latest
+            os: macos-15-intel
             kind: macos
             platform: darwin/arm64
             arch: arm64
           - artifact: whitevpn-desktop-windows-x64
-            os: macos-latest
+            os: macos-15-intel
             kind: windows
             platform: windows/amd64
             arch: amd64
           - artifact: whitevpn-desktop-windows-arm64-windows-on-arm
-            os: macos-latest
+            os: macos-15-intel
             kind: windows
             platform: windows/arm64
             arch: arm64
