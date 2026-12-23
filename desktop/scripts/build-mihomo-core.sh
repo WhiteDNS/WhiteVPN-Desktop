@@ -25,6 +25,9 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 
 [[ -f "${CORE_DIR}/go.mod" ]] ||
   die "Engine source is missing. Run scripts/setup-mihomo-core.sh first."
+[[ "$(git -C "${CORE_DIR}/Clash.Meta" write-tree)" == "${MIHOMO_MERGED_TREE}" ]] &&
+  git -C "${CORE_DIR}/Clash.Meta" diff --quiet ||
+  die "Mihomo source tree does not match the pin. Run scripts/setup-mihomo-core.sh."
 
 binary="mihomo-${TARGET_GOOS}-${TARGET_GOARCH}"
 [[ "${TARGET_GOOS}" == "windows" ]] && binary="${binary}.exe"
@@ -38,22 +41,23 @@ printf 'Building mihomo %s for %s/%s...\n' "${MIHOMO_TAG}" "${TARGET_GOOS}" "${T
 
 (
   cd "${CORE_DIR}"
-  # FlClash's go.mod is written against its own mihomo fork, so pointing the
-  # replace directive at the pinned upstream tree leaves it slightly out of
-  # date. Android's build script tidies for the same reason.
-  go mod tidy
-  go mod verify
+  stage="$(mktemp -d)"
+  trap 'rm -rf "${stage}"' EXIT
+  bash "${ROOT_DIR}/scripts/prepare-mihomo-amneziawg.sh" "${CORE_DIR}" "${MIHOMO_AWG_PATCH}" "${stage}"
+  modfile="${stage}/mihomo.mod"
+  go mod tidy -modfile="${modfile}"
+  go mod verify -modfile="${modfile}"
   # Same policy and socket-cleanup regressions Android runs on its build host.
-  CGO_ENABLED=0 go test -tags=with_gvisor \
+  CGO_ENABLED=0 go test -modfile="${modfile}" -tags=with_gvisor \
     github.com/metacubex/mihomo/config \
     github.com/metacubex/mihomo/listener \
     github.com/metacubex/mihomo/adapter/outbound \
     -run 'WhiteVPN|Fragment|ECH|RebindWireGuard'
   CGO_ENABLED=0 GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" \
-    go build \
+    go build -modfile="${modfile}" \
     -tags=with_gvisor \
     -trimpath \
-    -ldflags "-X github.com/metacubex/mihomo/constant.Version=${MIHOMO_TAG}-whitevpn-fragments-${MIHOMO_COMMIT:0:12} -w -s" \
+    -ldflags "-X github.com/metacubex/mihomo/constant.Version=${MIHOMO_TAG}-whitevpn-fragments-${MIHOMO_MERGED_TREE:0:12} -w -s" \
     -o "${DEST_DIR}/${binary}" \
     .
 )

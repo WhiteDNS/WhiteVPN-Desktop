@@ -1,0 +1,596 @@
+diff --git a/device/device.go b/device/device.go
+index e4bfb39..c74a81b 100644
+--- a/device/device.go
++++ b/device/device.go
+@@ -111,7 +111,7 @@ type Device struct {
+ 		transport atomic.Uint32
+ 	}
+ 
+-	ipackets [5]*obfChain
++	ipackets [5]atomic.Pointer[obfChain]
+ 
+ 	headerProtection struct {
+ 		sync.RWMutex
+diff --git a/device/obf.go b/device/obf.go
+index cf2275c..ea78807 100644
+--- a/device/obf.go
++++ b/device/obf.go
+@@ -3,9 +3,21 @@ package device
+ import (
+ 	"errors"
+ 	"fmt"
++	"strconv"
+ 	"strings"
+ )
+ 
++func parseObfLen(val string) (int, error) {
++	length, err := strconv.Atoi(val)
++	if err != nil {
++		return 0, err
++	}
++	if length < 0 {
++		return 0, fmt.Errorf("length must not be negative, got %d", length)
++	}
++	return length, nil
++}
++
+ type obfBuilder func(val string) (obf, error)
+ 
+ var obfBuilders = map[string]obfBuilder{
+diff --git a/device/obf_datasize.go b/device/obf_datasize.go
+index 7267e2a..8ad1a71 100644
+--- a/device/obf_datasize.go
++++ b/device/obf_datasize.go
+@@ -1,9 +1,7 @@
+ package device
+ 
+-import "strconv"
+-
+ func newDataSizeObf(val string) (obf, error) {
+-	length, err := strconv.Atoi(val)
++	length, err := parseObfLen(val)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/device/obf_rand.go b/device/obf_rand.go
+index edf461e..1560460 100644
+--- a/device/obf_rand.go
++++ b/device/obf_rand.go
+@@ -2,11 +2,10 @@ package device
+ 
+ import (
+ 	"crypto/rand"
+-	"strconv"
+ )
+ 
+ func newRandObf(val string) (obf, error) {
+-	length, err := strconv.Atoi(val)
++	length, err := parseObfLen(val)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/device/obf_randchars.go b/device/obf_randchars.go
+index 1d9968c..470ca6f 100644
+--- a/device/obf_randchars.go
++++ b/device/obf_randchars.go
+@@ -2,14 +2,13 @@ package device
+ 
+ import (
+ 	"crypto/rand"
+-	"strconv"
+ 	"unicode"
+ )
+ 
+ const chars52 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+ 
+ func newRandCharObf(val string) (obf, error) {
+-	length, err := strconv.Atoi(val)
++	length, err := parseObfLen(val)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/device/obf_randdigits.go b/device/obf_randdigits.go
+index 4794bb1..d3585a0 100644
+--- a/device/obf_randdigits.go
++++ b/device/obf_randdigits.go
+@@ -2,14 +2,13 @@ package device
+ 
+ import (
+ 	"crypto/rand"
+-	"strconv"
+ 	"unicode"
+ )
+ 
+ const digits10 = "0123456789"
+ 
+ func newRandDigitsObf(val string) (obf, error) {
+-	length, err := strconv.Atoi(val)
++	length, err := parseObfLen(val)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/device/peer.go b/device/peer.go
+index b4566a8..9cfdeb6 100644
+--- a/device/peer.go
++++ b/device/peer.go
+@@ -58,6 +58,7 @@ type Peer struct {
+ 	trieEntries                 list.List
+ 	persistentKeepaliveInterval AtomicUintRange
+ 	udpWindow                   atomic.Uint32
++	relay                       atomic.Pointer[Relay]
+ }
+ 
+ func (device *Device) NewPeer(pk NoisePublicKey) (*Peer, error) {
+diff --git a/device/pools_test.go b/device/pools_test.go
+index 8381d5a..3755e7b 100644
+--- a/device/pools_test.go
++++ b/device/pools_test.go
+@@ -64,7 +64,7 @@ func TestWaitPool(t *testing.T) {
+ 	}
+ 	wg.Wait()
+ 	if max.Load() != p.max {
+-		t.Errorf("Actual maximum count (%d) != ideal maximum count (%d)", max, p.max)
++		t.Errorf("Actual maximum count (%d) != ideal maximum count (%d)", max.Load(), p.max)
+ 	}
+ }
+ 
+diff --git a/device/relay.go b/device/relay.go
+new file mode 100644
+index 0000000..b37325b
+--- /dev/null
++++ b/device/relay.go
+@@ -0,0 +1,66 @@
++package device
++
++import (
++	"encoding/hex"
++	"fmt"
++
++	"golang.org/x/crypto/chacha20"
++)
++
++// RelayPathMax is the maximum length of relay path data.
++const RelayPathMax = 64
++
++// Relay holds path data that the peer puts into the handshake initiation
++// trailer. A relay reads it as ChaCha20(Key, packet[:12]) ^ packet[-TailSize():].
++// The receiving peer must enable random_trailers to accept the tail.
++type Relay struct {
++	Key     HeaderCipherKey
++	path    [RelayPathMax]byte // fixed size, so a copy of Relay owns its path
++	pathLen uint8
++}
++
++// Path returns the path data.
++func (r *Relay) Path() []byte {
++	return r.path[:r.pathLen]
++}
++
++// TailSize returns the number of trailer bytes that hold the path data.
++func (r *Relay) TailSize() int {
++	if r == nil || r.Key.IsZero() {
++		return 0
++	}
++	return int(r.pathLen)
++}
++
++// Seal writes the encrypted path to the end of packet.
++func (r *Relay) Seal(packet []byte) error {
++	n := r.TailSize()
++	if n == 0 {
++		return nil
++	}
++	cip, err := chacha20.NewUnauthenticatedCipher(r.Key[:], packet[:HeaderCipherNonceSize])
++	if err != nil {
++		return err
++	}
++	tail := packet[len(packet)-n:]
++	cip.XORKeyStream(tail, r.Path())
++	return nil
++}
++
++func (r *Relay) set(key, value string) error {
++	switch key {
++	case "relay_key":
++		return r.Key.FromHex(value)
++	case "relay_path":
++		path, err := hex.DecodeString(value)
++		if err != nil {
++			return err
++		}
++		if len(path) > RelayPathMax {
++			return fmt.Errorf("path is longer than %d bytes", RelayPathMax)
++		}
++		r.path = [RelayPathMax]byte{}            // cleanup
++		r.pathLen = uint8(copy(r.path[:], path)) // copy and save size
++	}
++	return nil
++}
+diff --git a/device/relay_test.go b/device/relay_test.go
+new file mode 100644
+index 0000000..372fd26
+--- /dev/null
++++ b/device/relay_test.go
+@@ -0,0 +1,62 @@
++package device
++
++import (
++	"bytes"
++	"crypto/rand"
++	"encoding/hex"
++	"testing"
++
++	"golang.org/x/crypto/chacha20"
++)
++
++// openTail decrypts the last n bytes of packet as a relay does.
++func openTail(key, packet []byte, n int) []byte {
++	cip, _ := chacha20.NewUnauthenticatedCipher(key, packet[:HeaderCipherNonceSize])
++	tail := bytes.Clone(packet[len(packet)-n:])
++	cip.XORKeyStream(tail, tail)
++	return tail
++}
++
++func TestRelaySeal(t *testing.T) {
++	var nilRelay *Relay
++	if nilRelay.TailSize() != 0 || nilRelay.Seal(nil) != nil {
++		t.Fatal("nil relay must be no-op")
++	}
++
++	relay := &Relay{}
++	if relay.set("relay_path", "0102030000000000") != nil {
++		t.Fatal("failed to set path")
++	}
++	if relay.TailSize() != 0 {
++		t.Fatal("relay without key must be no-op")
++	}
++	rand.Read(relay.Key[:])
++	if relay.TailSize() != 8 {
++		t.Fatalf("tail size = %d, want 8", relay.TailSize())
++	}
++	clone := *relay
++	if clone.set("relay_path", "ff") != nil || relay.TailSize() != 8 || relay.Path()[0] != 1 {
++		t.Fatal("copy must not share path with original")
++	}
++	if fresh := (Relay{Key: relay.Key}); fresh.set("relay_path", "ff") != nil || clone != fresh {
++		t.Fatal("set must clear old path bytes")
++	}
++
++	packet := make([]byte, 200)
++	rand.Read(packet)
++	orig := bytes.Clone(packet)
++	if err := relay.Seal(packet); err != nil {
++		t.Fatal(err)
++	}
++	if !bytes.Equal(packet[:192], orig[:192]) {
++		t.Fatal("seal modified bytes before tail")
++	}
++
++	if tail, want := openTail(relay.Key[:], packet, 8), []byte{1, 2, 3, 0, 0, 0, 0, 0}; !bytes.Equal(tail, want) {
++		t.Fatalf("tail = %x, want %x", tail, want)
++	}
++
++	if relay.set("relay_path", hex.EncodeToString(make([]byte, 65))) == nil {
++		t.Fatal("path out of range must fail")
++	}
++}
+diff --git a/device/send.go b/device/send.go
+index b7431ef..03d2df6 100644
+--- a/device/send.go
++++ b/device/send.go
+@@ -135,8 +135,8 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
+ 
+ 	var sendBuffer [][]byte
+ 
+-	for _, ipacket := range peer.device.ipackets {
+-		if ipacket != nil {
++	for i := range peer.device.ipackets {
++		if ipacket := peer.device.ipackets[i].Load(); ipacket != nil {
+ 			buf := make([]byte, ipacket.ObfuscatedLen(0))
+ 			ipacket.Obfuscate(buf, nil)
+ 			sendBuffer = append(sendBuffer, buf)
+@@ -145,11 +145,10 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
+ 
+ 	sendBuffer = append(sendBuffer, peer.device.JunkPackets()...)
+ 
++	relay := peer.relay.Load()
++	tailSize := relay.TailSize()
+ 	padding := int(peer.device.paddings.init.Load())
+-	trailerLen := peer.randomTrailer(padding + MessageInitiationSize)
+-	if trailerLen < 0 {
+-		trailerLen = 0
+-	}
++	trailerLen := tailSize + max(peer.randomTrailer(padding+MessageInitiationSize+tailSize), 0)
+ 
+ 	buf := make([]byte, padding+MessageInitiationSize+trailerLen)
+ 
+@@ -174,6 +173,9 @@ func (peer *Peer) SendHandshakeInitiation(isRetry bool) error {
+ 
+ 	trailer := buf[padding+MessageInitiationSize:]
+ 	rand.Read(trailer)
++	if err := relay.Seal(buf); err != nil {
++		return err
++	}
+ 
+ 	sendBuffer = append(sendBuffer, buf)
+ 	err = peer.SendBuffers(sendBuffer)
+@@ -199,10 +201,7 @@ func (peer *Peer) SendHandshakeResponse() error {
+ 	}
+ 
+ 	padding := int(peer.device.paddings.response.Load())
+-	trailerLen := peer.randomTrailer(padding + MessageResponseSize)
+-	if trailerLen < 0 {
+-		trailerLen = 0
+-	}
++	trailerLen := max(peer.randomTrailer(padding+MessageResponseSize), 0)
+ 
+ 	buf := make([]byte, padding+MessageResponseSize+trailerLen)
+ 
+@@ -261,10 +260,7 @@ func (device *Device) SendHandshakeCookie(initiatingElem *QueueHandshakeElement)
+ 	}
+ 
+ 	padding := int(device.paddings.cookie.Load())
+-	trailerLen := device.randomTrailer(padding + MessageCookieReplySize)
+-	if trailerLen < 0 {
+-		trailerLen = 0
+-	}
++	trailerLen := max(device.randomTrailer(padding+MessageCookieReplySize), 0)
+ 
+ 	buf := make([]byte, padding+MessageCookieReplySize+trailerLen)
+ 
+@@ -589,6 +585,19 @@ func (device *Device) RoutineEncryption(id int) {
+ 
+ 	for elemsContainer := range device.queue.encryption.c {
+ 		for _, elem := range elemsContainer.elems {
++			// shift packet offset in case of S4 changes
++			if p := device.paddings.transport.Load(); p != elem.padding {
++				oldOffset := int(elem.padding) + MessageTransportHeaderSize
++				newOffset := int(p) + MessageTransportHeaderSize
++				if newOffset+len(elem.packet) > len(elem.buffer) {
++					elem.packet = nil
++					continue
++				}
++				n := copy(elem.buffer[newOffset:], elem.buffer[oldOffset:oldOffset+len(elem.packet)])
++				elem.packet = elem.buffer[newOffset : newOffset+n]
++				elem.padding = p
++			}
++
+ 			udpWindow := elem.padding + MinMessageSize + uint32(len(elem.packet))
+ 			if elem.peer.udpWindow.Load() < udpWindow {
+ 				elem.peer.udpWindow.Store(udpWindow)
+@@ -684,6 +693,10 @@ func (peer *Peer) RoutineSequentialSender(maxBatchSize int) {
+ 		dataSent := false
+ 		elemsContainer.Lock()
+ 		for _, elem := range elemsContainer.elems {
++			if elem.packet == nil {
++				// encryption failed
++				continue
++			}
+ 			if !elem.isKeepalive {
+ 				dataSent = true
+ 			}
+diff --git a/device/timers.go b/device/timers.go
+index d67242c..53fff57 100644
+--- a/device/timers.go
++++ b/device/timers.go
+@@ -37,8 +37,8 @@ func (peer *Peer) NewTimer(expirationFunction func(*Peer, time.Duration)) *Timer
+ 			return
+ 		}
+ 		duration := timer.duration
+-		timer.modifyingLock.Unlock()
+ 		timer.duration = 0
++		timer.modifyingLock.Unlock()
+ 
+ 		expirationFunction(peer, duration)
+ 	})
+diff --git a/device/uapi.go b/device/uapi.go
+index 13037c6..9f48e17 100644
+--- a/device/uapi.go
++++ b/device/uapi.go
+@@ -8,6 +8,7 @@ package device
+ import (
+ 	"bufio"
+ 	"bytes"
++	"cmp"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+@@ -156,8 +157,8 @@ func (device *Device) IpcGetOperation(w io.Writer) error {
+ 			sendf("h4=%s", header.ToString())
+ 		}
+ 
+-		for i, ipacket := range device.ipackets {
+-			if ipacket != nil {
++		for i := range device.ipackets {
++			if ipacket := device.ipackets[i].Load(); ipacket != nil {
+ 				sendf("i%d=%s", i+1, ipacket.Spec)
+ 			}
+ 		}
+@@ -214,6 +215,15 @@ func (device *Device) IpcGetOperation(w io.Writer) error {
+ 				sendf("persistent_keepalive_interval=%s", keepalive.ToString())
+ 			}
+ 
++			if relay := peer.relay.Load(); relay != nil {
++				if !relay.Key.IsZero() {
++					keyf("relay_key", (*[32]byte)(&relay.Key))
++				}
++				if relay.pathLen > 0 {
++					sendf("relay_path=%x", relay.Path())
++				}
++			}
++
+ 			device.allowedips.EntriesForPeer(peer, func(prefix netip.Prefix) bool {
+ 				sendf("allowed_ip=%s", prefix.String())
+ 				return true
+@@ -358,8 +368,7 @@ func (device *Device) handleDeviceLine(ipcDev *ipcSetDevice, key, value string)
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse jc: %w", err)
+ 		}
+ 
+-		device.log.Verbosef("UAPI: Updating junk count")
+-		device.junk.count.Store(uint32(jc))
++		ipcDev.junk.count = uint32(jc)
+ 
+ 	case "jmin":
+ 		jmin, err := strconv.ParseUint(value, 10, 32)
+@@ -367,8 +376,7 @@ func (device *Device) handleDeviceLine(ipcDev *ipcSetDevice, key, value string)
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse jmin: %w", err)
+ 		}
+ 
+-		device.log.Verbosef("UAPI: Updating junk min")
+-		device.junk.min.Store(uint32(jmin))
++		ipcDev.junk.min = uint32(jmin)
+ 
+ 	case "jmax":
+ 		jmax, err := strconv.ParseUint(value, 10, 32)
+@@ -376,8 +384,7 @@ func (device *Device) handleDeviceLine(ipcDev *ipcSetDevice, key, value string)
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse jmax: %w", err)
+ 		}
+ 
+-		device.log.Verbosef("UAPI: Updating junk max")
+-		device.junk.max.Store(uint32(jmax))
++		ipcDev.junk.max = uint32(jmax)
+ 
+ 	case "s1":
+ 		padding, err := strconv.ParseUint(value, 10, 16)
+@@ -440,35 +447,35 @@ func (device *Device) handleDeviceLine(ipcDev *ipcSetDevice, key, value string)
+ 		if err != nil {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse I1: %w", err)
+ 		}
+-		device.ipackets[0] = chain
++		device.ipackets[0].Store(chain)
+ 
+ 	case "i2":
+ 		chain, err := newObfChain(value)
+ 		if err != nil {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse I2: %w", err)
+ 		}
+-		device.ipackets[1] = chain
++		device.ipackets[1].Store(chain)
+ 
+ 	case "i3":
+ 		chain, err := newObfChain(value)
+ 		if err != nil {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse I3: %w", err)
+ 		}
+-		device.ipackets[2] = chain
++		device.ipackets[2].Store(chain)
+ 
+ 	case "i4":
+ 		chain, err := newObfChain(value)
+ 		if err != nil {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse I4: %w", err)
+ 		}
+-		device.ipackets[3] = chain
++		device.ipackets[3].Store(chain)
+ 
+ 	case "i5":
+ 		chain, err := newObfChain(value)
+ 		if err != nil {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "failed to parse I5: %w", err)
+ 		}
+-		device.ipackets[4] = chain
++		device.ipackets[4].Store(chain)
+ 
+ 	case "header_protection_key":
+ 		var key HeaderCipherKey
+@@ -556,12 +563,19 @@ type ipcSetPeer struct {
+ 	dummy   bool // dummy reports whether this peer is a temporary, placeholder peer
+ 	created bool // new reports whether this is a newly created peer
+ 	pkaOn   bool // pkaOn reports whether the peer had the persistent keepalive turn on
++
++	newRelay *Relay // newRelay is the staged relay config, stored in handlePostConfig
+ }
+ 
+ func (peer *ipcSetPeer) handlePostConfig() {
++	newRelay := peer.newRelay
++	peer.newRelay = nil
+ 	if peer.Peer == nil || peer.dummy {
+ 		return
+ 	}
++	if newRelay != nil {
++		peer.relay.Store(newRelay)
++	}
+ 	if peer.created {
+ 		peer.endpoint.disableRoaming = peer.device.net.brokenRoaming && peer.endpoint.val != nil
+ 	}
+@@ -709,6 +723,16 @@ func (device *Device) handlePeerLine(
+ 			device.allowedips.Remove(prefix, peer.Peer)
+ 		}
+ 
++	case "relay_key", "relay_path":
++		device.log.Verbosef("%v - UAPI: Updating %s", peer.Peer, key)
++		if peer.newRelay == nil {
++			relay := *cmp.Or(peer.relay.Load(), &Relay{})
++			peer.newRelay = &relay
++		}
++		if err := peer.newRelay.set(key, value); err != nil {
++			return ipcErrorf(ipc.IpcErrorInvalid, "failed to set %s: %w", key, err)
++		}
++
+ 	case "protocol_version":
+ 		if value != "1" {
+ 			return ipcErrorf(ipc.IpcErrorInvalid, "invalid protocol version: %v", value)
+@@ -801,6 +825,11 @@ type ipcSetDevice struct {
+ 		cookie    uint32
+ 		transport uint32
+ 	}
++	junk struct {
++		min   uint32
++		max   uint32
++		count uint32
++	}
+ 	headerProtectionKey HeaderCipherKey
+ }
+ 
+@@ -818,6 +847,10 @@ func (d *ipcSetDevice) fromDevice(device *Device) {
+ 	d.paddings.cookie = device.paddings.cookie.Load()
+ 	d.paddings.transport = device.paddings.transport.Load()
+ 
++	d.junk.min = device.junk.min.Load()
++	d.junk.max = device.junk.max.Load()
++	d.junk.count = device.junk.count.Load()
++
+ 	d.headerProtectionKey = device.headerProtection.key
+ }
+ 
+@@ -853,7 +886,7 @@ func (d *ipcSetDevice) mergeWithDevice(device *Device) error {
+ 		paddings := []uint32{d.paddings.init, d.paddings.response, d.paddings.cookie, d.paddings.transport}
+ 		for i, padding := range paddings {
+ 			if padding < HeaderCipherNonceSize {
+-				return fmt.Errorf("S%d must be more then %d to use headerProtection", i, HeaderCipherNonceSize)
++				return fmt.Errorf("S%d must be at least %d to use header protection, got %d", i+1, HeaderCipherNonceSize, padding)
+ 			}
+ 		}
+ 	}
+@@ -870,6 +903,19 @@ func (d *ipcSetDevice) mergeWithDevice(device *Device) error {
+ 	device.log.Verbosef("UAPI: Updating s4 padding")
+ 	device.paddings.transport.Store(d.paddings.transport)
+ 
++	if d.junk.min > d.junk.max {
++		return fmt.Errorf("jmin (%d) must not be greater than jmax (%d)", d.junk.min, d.junk.max)
++	}
++
++	device.log.Verbosef("UAPI: Updating junk min")
++	device.junk.min.Store(d.junk.min)
++
++	device.log.Verbosef("UAPI: Updating junk max")
++	device.junk.max.Store(d.junk.max)
++
++	device.log.Verbosef("UAPI: Updating junk count")
++	device.junk.count.Store(d.junk.count)
++
+ 	device.log.Verbosef("UAPI: Updating header protection key")
+ 	device.headerProtection.key = d.headerProtectionKey
+ 
+diff --git a/go.mod b/go.mod
+index 3be4ae6..306c299 100644
+--- a/go.mod
++++ b/go.mod
+@@ -1,6 +1,6 @@
+ module github.com/metacubex/amneziawg-go
+ 
+-go 1.20
++go 1.25.0
+ 
+ require (
+ 	github.com/metacubex/randv2 v0.2.0
