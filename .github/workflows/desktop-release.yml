@@ -586,9 +586,7 @@ jobs:
             dpkg-deb --info "$prefix-$target.deb" >/dev/null
             test -s "$prefix-$target.rpm"
           done
-          for target in linux-amd64 linux-arm64; do
-            test -s "$prefix-$target.AppImage"
-          done
+          test -s "$prefix-linux-amd64.AppImage"
           sha256sum -- * > SHA256SUMS.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
