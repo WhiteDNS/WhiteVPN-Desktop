@@ -533,6 +533,13 @@ jobs:
           wix extension add -g WixToolset.UI.wixext/5.0.2
           wix extension add -g WixToolset.Util.wixext/5.0.2
 
+      - name: Extract Windows application
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem -LiteralPath downloaded -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw "Expected exactly one Windows ZIP" }
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath desktop/build/bin -Force
+
       - name: Build the MSI
         shell: bash
         env:
@@ -541,11 +548,6 @@ jobs:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          archives=(downloaded/*.zip)
-          [[ "${#archives[@]}" -eq 1 ]]
-          mkdir -p desktop/build/bin
-          tar.exe -xf "${archives[0]}" -C desktop/build/bin
           WINDOWS_ASSET_SUFFIX="${ARTIFACT#whitevpn-desktop-}" ./desktop/scripts/package-windows-msi.sh
 
       - name: Upload the MSI
