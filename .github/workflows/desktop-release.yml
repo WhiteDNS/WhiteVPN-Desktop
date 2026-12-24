@@ -535,14 +535,18 @@ jobs:
 
       - name: Build the MSI
         shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          MSI_ARCH: ${{ matrix.arch }}
+          ARTIFACT: ${{ matrix.artifact }}
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          archives=(downloaded/*.zip)
+          [[ "${#archives[@]}" -eq 1 ]]
           mkdir -p desktop/build/bin
-          # The build job uploaded a zip; the MSI needs what is inside it.
-          unzip -o downloaded/*.zip -d desktop/build/bin
-          ls -lh desktop/build/bin
-          make -C desktop VERSION="${{ needs.plan.outputs.version }}" package-windows-msi             MSI_ARCH="${{ matrix.arch }}"             MSI_ASSET_SUFFIX="$(echo '${{ matrix.artifact }}' | sed 's/^whitevpn-desktop-//')"
-          ls -lh desktop/build/releases/*.msi
+          tar.exe -xf "${archives[0]}" -C desktop/build/bin
+          WINDOWS_ASSET_SUFFIX="${ARTIFACT#whitevpn-desktop-}" ./desktop/scripts/package-windows-msi.sh
 
       - name: Upload the MSI
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
