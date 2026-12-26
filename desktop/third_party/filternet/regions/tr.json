@@ -1,0 +1,99 @@
+{
+  "region": "tr",
+  "label_en": "Turkey (TR)",
+  "label_fa": "ترکیه (TR)",
+  "domestic_tier_label": "Domestic TR (METU / Linux.org.tr)",
+  "domestic_tier_host": "ftp.linux.org.tr",
+  "domestic_tier_fallback": "193.140.98.183",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "Linux.org.tr / METU Mirror",
+      "host": "ftp.linux.org.tr",
+      "fallback": "193.140.98.183",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Alastyr TR Mirror",
+      "host": "mirror.alastyr.com",
+      "fallback": "5.2.80.47",
+      "path": "/ubuntu/ubuntu-archive/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Ekiphost TR Mirror",
+      "host": "mirror.ekiphost.com",
+      "fallback": "91.124.63.8",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Verinomi TR Mirror",
+      "host": "mirror.verinomi.com",
+      "fallback": "193.162.43.250",
+      "path": "/ubuntu/ubuntu-archive/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [
+    {
+      "key": "udp53_8844_domestic",
+      "server": "8.8.4.4",
+      "port": 53,
+      "proto": "udp",
+      "domain": "metu.edu.tr",
+      "qtype": 1
+    }
+  ],
+  "http_block_signatures": [
+    "btk",
+    "tib",
+    "5651",
+    "blockpage"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

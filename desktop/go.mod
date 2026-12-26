@@ -5,6 +5,7 @@ go 1.25.0
 toolchain go1.26.5
 
 require (
+	github.com/v7lthronyx1/filternet v0.0.0
 	github.com/wailsapp/wails/v2 v2.15.0
 	tunnelcheck/engine v0.0.0
 )
@@ -15,6 +16,8 @@ require (
 )
 
 require fyne.io/systray v1.12.2
+
+replace github.com/v7lthronyx1/filternet => ./third_party/filternet
 
 replace tunnelcheck/engine => ../WhitednsTC/engine
 

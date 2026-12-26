@@ -1,0 +1,83 @@
+{
+  "region": "global",
+  "label_en": "Global",
+  "label_fa": "جهانی",
+  "domestic_tier_label": "Regional Edge (Cloudflare)",
+  "domestic_tier_host": "1.1.1.1",
+  "domestic_tier_fallback": "1.1.1.1",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "domestic_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [],
+  "http_block_signatures": [
+    "nsv1",
+    "nsv2",
+    "mainpolicy",
+    "blockpage"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

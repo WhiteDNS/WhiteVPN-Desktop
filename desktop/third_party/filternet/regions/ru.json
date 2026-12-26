@@ -1,0 +1,99 @@
+{
+  "region": "ru",
+  "label_en": "Russia (RU)",
+  "label_fa": "روسیه (RU)",
+  "domestic_tier_label": "Domestic RU (Timeweb)",
+  "domestic_tier_host": "mirror.timeweb.ru",
+  "domestic_tier_fallback": "92.53.116.114",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "Timeweb Ubuntu Mirror",
+      "host": "mirror.timeweb.ru",
+      "fallback": "92.53.116.114",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Yandex Ubuntu Mirror",
+      "host": "mirror.yandex.ru",
+      "fallback": "213.180.204.183",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "TrueNetwork RU Mirror",
+      "host": "mirror.truenetwork.ru",
+      "fallback": "94.247.111.11",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "MEPhI Ubuntu Mirror",
+      "host": "mirror.mephi.ru",
+      "fallback": "85.143.112.112",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [
+    {
+      "key": "udp53_8844_domestic",
+      "server": "8.8.4.4",
+      "port": 53,
+      "proto": "udp",
+      "domain": "ya.ru",
+      "qtype": 1
+    }
+  ],
+  "http_block_signatures": [
+    "rkn",
+    "warning.rt.ru",
+    "eais",
+    "blockpage"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

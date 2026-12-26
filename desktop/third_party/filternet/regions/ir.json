@@ -1,0 +1,93 @@
+{
+  "region": "ir",
+  "label_en": "Iran (IR)",
+  "label_fa": "ایران (IR)",
+  "domestic_tier_label": "Domestic IR (ArvanCloud)",
+  "domestic_tier_host": "mirror.arvancloud.ir",
+  "domestic_tier_fallback": "185.143.234.235",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "IranServer Ubuntu Mirror",
+      "host": "mirror.iranserver.com",
+      "fallback": "185.255.89.114",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    },
+    {
+      "provider": "ArvanCloud Mirror",
+      "host": "mirror.arvancloud.ir",
+      "fallback": "185.143.234.235",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "AminIDC Ubuntu Mirror",
+      "host": "mirror.aminidc.com",
+      "fallback": "185.142.156.14",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [
+    {
+      "key": "udp53_8844_domestic",
+      "server": "8.8.4.4",
+      "port": 53,
+      "proto": "udp",
+      "domain": "mci.ir",
+      "qtype": 1
+    }
+  ],
+  "http_block_signatures": [
+    "nsv1",
+    "nsv2",
+    "mainpolicy",
+    "peyvandha",
+    "<title>zmn</title>",
+    "10.10.34.35"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

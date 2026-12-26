@@ -1,0 +1,99 @@
+{
+  "region": "id",
+  "label_en": "Indonesia (ID)",
+  "label_fa": "اندونزی (ID)",
+  "domestic_tier_label": "Domestic ID (DataUtama)",
+  "domestic_tier_host": "kartolo.sby.datautama.net.id",
+  "domestic_tier_fallback": "123.255.202.74",
+  "domestic_tier_port": 80,
+  "domestic_download": [
+    {
+      "provider": "DataUtama ID Mirror",
+      "host": "kartolo.sby.datautama.net.id",
+      "fallback": "123.255.202.74",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    },
+    {
+      "provider": "Indonesia Ubuntu Archive",
+      "host": "id.archive.ubuntu.com",
+      "fallback": "202.79.180.254",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    },
+    {
+      "provider": "UBAYA Suroboyo ID Mirror",
+      "host": "suro.ubaya.ac.id",
+      "fallback": "203.114.224.252",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    },
+    {
+      "provider": "Poliwangi ID Mirror",
+      "host": "mirror.poliwangi.ac.id",
+      "fallback": "103.109.210.9",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [
+    {
+      "key": "udp53_8844_domestic",
+      "server": "8.8.4.4",
+      "port": 53,
+      "proto": "udp",
+      "domain": "ui.ac.id",
+      "qtype": 1
+    }
+  ],
+  "http_block_signatures": [
+    "internetpositif",
+    "trustpositif",
+    "kominfo",
+    "blockpage"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

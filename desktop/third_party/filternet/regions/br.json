@@ -1,0 +1,97 @@
+{
+  "region": "br",
+  "label_en": "Brazil (BR)",
+  "label_fa": "برزیل (BR)",
+  "domestic_tier_label": "Domestic BR (UFPR)",
+  "domestic_tier_host": "ubuntu.c3sl.ufpr.br",
+  "domestic_tier_fallback": "200.236.31.4",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "UFPR C3SL BR Mirror",
+      "host": "ubuntu.c3sl.ufpr.br",
+      "fallback": "200.236.31.4",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "UFSCar BR Mirror",
+      "host": "mirror.ufscar.br",
+      "fallback": "200.133.233.210",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "UNESP BR Mirror",
+      "host": "mirror.unesp.br",
+      "fallback": "200.145.6.5",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "USP Linorg BR Mirror",
+      "host": "linorg.usp.br",
+      "fallback": "200.144.245.207",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [
+    {
+      "key": "udp53_8844_domestic",
+      "server": "8.8.4.4",
+      "port": 53,
+      "proto": "udp",
+      "domain": "usp.br",
+      "qtype": 1
+    }
+  ],
+  "http_block_signatures": [
+    "anatel",
+    "blockpage"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}

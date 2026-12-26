@@ -1,0 +1,89 @@
+{
+  "region": "af",
+  "label_en": "Afghanistan (AF)",
+  "label_fa": "افغانستان (AF)",
+  "domestic_tier_label": "Regional AF / Central-South Asia (PS.kz)",
+  "domestic_tier_host": "mirror.ps.kz",
+  "domestic_tier_fallback": "195.210.46.141",
+  "domestic_tier_port": 443,
+  "domestic_download": [
+    {
+      "provider": "PS.kz Central Asia Mirror",
+      "host": "mirror.ps.kz",
+      "fallback": "195.210.46.141",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hoster.kz Central Asia Mirror",
+      "host": "mirror.hoster.kz",
+      "fallback": "194.4.58.247",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "IIT Kanpur South Asia Mirror",
+      "host": "mirror.cse.iitk.ac.in",
+      "fallback": "202.3.77.108",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    },
+    {
+      "provider": "AF Ubuntu Archive",
+      "host": "af.archive.ubuntu.com",
+      "fallback": "91.189.92.24",
+      "path": "/ubuntu/ls-lR.gz",
+      "port": 80,
+      "use_tls": false
+    }
+  ],
+  "domestic_upload": [],
+  "international_download": [
+    {
+      "provider": "Cloudflare Global Speedtest",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__down?bytes=10000000",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Vultr Amsterdam",
+      "host": "ams-nl-ping.vultr.com",
+      "fallback": "108.61.198.102",
+      "path": "/vultr.com.100MB.bin",
+      "port": 443,
+      "use_tls": true
+    },
+    {
+      "provider": "Hetzner FSN1",
+      "host": "fsn1-speed.hetzner.com",
+      "fallback": "78.46.170.2",
+      "path": "/100MB.bin",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "international_upload": [
+    {
+      "provider": "Cloudflare Upload",
+      "host": "speed.cloudflare.com",
+      "fallback": "162.159.140.220",
+      "path": "/__up",
+      "port": 443,
+      "use_tls": true
+    }
+  ],
+  "extra_dns_probes": [],
+  "http_block_signatures": [
+    "blockpage",
+    "nsv1",
+    "nsv2"
+  ],
+  "sinkhole_prefixes": [
+    "10.10.34."
+  ]
+}
