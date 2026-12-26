@@ -320,6 +320,7 @@ export interface RuntimeStatus {
   // Set when the connection runs through an engine profile instead of a subscription.
   engineProfileId?: string;
   fragmentMode?: "full" | "fragments-only" | "normal";
+  adaptiveStage?: string;
   status: RuntimeStatusName;
   engine: string;
   runtimeType: RuntimeType;
@@ -826,6 +827,7 @@ export type WhiteVPNSettings = {
   directRouting: DirectRoutingSettings;
   tlsIntegrityEnabled: boolean;
   autoEch: boolean;
+  smartAdaptive: boolean;
   fragments: FragmentSettings;
   amneziaNoise: AmneziaNoiseSettings;
   frontingIps: string[];
@@ -847,3 +849,91 @@ export type FragmentSettings = {
   alpn: string;
   cipherSuites: string;
 };
+
+export interface FilterNetRegion {
+  id: string;
+  labelEn: string;
+  labelFa: string;
+}
+
+export interface FilterNetProgress {
+  phase: string;
+  completed: number;
+  total: number;
+  message: string;
+  running: boolean;
+}
+
+export interface FilterNetParsedSummary {
+  version: string;
+  region: string;
+  score: number;
+  severity: "EXTREME" | "HIGH" | "MODERATE" | "LOW" | string;
+  verdict: string;
+  evasion: string;
+  headlineEn: string;
+  headlineFa: string;
+  findingsEn: string[];
+  findingsFa: string[];
+  flags: string[];
+  isClean: boolean;
+  sniReset: boolean;
+  inlineHttp302: boolean;
+  antiFragTrap: boolean;
+  caseSensitiveSni: boolean;
+  httpsRrStripped: boolean;
+  quicBlocked: boolean;
+  dotBlocked: boolean;
+  domainDohBlocked: boolean;
+  bareIpDohWorks: boolean;
+  dnsPoisoned: boolean;
+  altPortsBlocked: boolean;
+  allEncryptedDnsBlocked: boolean;
+  cloudflareReachable: boolean;
+  cloudflareHttpCode: number;
+  fastlyStalledCount: number;
+  cloudBlockedCount: number;
+  cloudTotalCount: number;
+  workingDoh: string[];
+  workingDot: string[];
+  workingEvasions: string[];
+  blockedEvasions: string[];
+  recommendedDns: string;
+  recommendedFragment: string;
+  speedDomesticMbps: number;
+  speedForeignMbps: number;
+  speedRatio: number;
+  hasSpeed: boolean;
+  durationMs: number;
+  scannedAt: string;
+  isPartial: boolean;
+  cached: boolean;
+  networkFingerprint: string;
+  vpnActiveWarning: boolean;
+}
+
+export interface FilterNetRecommendation {
+  enableFragment: boolean;
+  fragmentMicroSplit: boolean;
+  disableAutoEch: boolean;
+  dnsMode: DNSPrivacyMode;
+  dohUrl: string;
+  dotEndpoint: string;
+  deprioritizeUdp: boolean;
+  preferPort443: boolean;
+  suggestEmergencyEngine: boolean;
+  reasonsEn: string[];
+  reasonsFa: string[];
+}
+
+export interface FilterNetState {
+  status: "idle" | "running" | "completed" | "cancelled" | "failed";
+  region: string;
+  mode: string;
+  progress: FilterNetProgress;
+  summary?: FilterNetParsedSummary;
+  recommendation?: FilterNetRecommendation;
+  error?: string;
+  canExportHtml: boolean;
+  vpnActiveWarning: boolean;
+}

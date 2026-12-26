@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FragmentSettingsPanel } from "./FragmentSettingsPanel";
+import { FilterNetPanel } from "./FilterNetPanel";
 import { EngineProfilesSection, engineKindTitle, type EngineSelection } from "./EngineProfilesSection";
 import { ConnectionModePicker, ServerListDialog, connectionMode, isWarpSubscription, serverListLabel } from "./ConnectionMode";
 import { isolateLatin } from "./bidi";
@@ -162,6 +163,8 @@ import type {
   ValidatorRangeOption,
   ValidatorResultFile,
   ValidatorState,
+  FilterNetState,
+  FilterNetProgress,
   SettingsProfile,
   V2RayProfile,
   V2RayPingResult,
@@ -175,7 +178,7 @@ import type {
 } from "./types";
 import { backend, initializeNotifications, onRuntimeEvent, openExternalUrl, sendFirewallNotification } from "./wails";
 
-type Page = "vpn" | "servers" | "subscriptions" | "settings" | "logs" | "white-ips" | "validator" | "backup";
+type Page = "vpn" | "servers" | "subscriptions" | "settings" | "logs" | "filternet" | "white-ips" | "validator" | "backup";
 type NavItem = { id: Page; label: StringKey; icon: ReactNode };
 type NavGroup = { id: "whitevpn" | "tools"; label: StringKey; items: NavItem[] };
 type ValidatorStateUpdate = Omit<ValidatorState, "results"> & { results?: unknown; appendResults?: boolean };
@@ -697,6 +700,7 @@ const navGroups: NavGroup[] = [
     id: "tools",
     label: "nav.group.tools",
     items: [
+      { id: "filternet", label: "nav.filternet", icon: <Activity /> },
       { id: "white-ips", label: "nav.whiteIps", icon: <Share2 /> },
       { id: "validator", label: "nav.validator", icon: <ListChecks /> },
       { id: "backup", label: "nav.backup", icon: <Save /> },
@@ -741,6 +745,14 @@ function App() {
   const [errorToast, setErrorToast] = useState<AppErrorToast | null>(null);
   const [successToast, setSuccessToast] = useState<AppErrorToast | null>(null);
   const [validatorState, setValidatorState] = useState<ValidatorState>(defaultValidatorState);
+  const [filternetState, setFilternetState] = useState<FilterNetState>({
+    status: "idle",
+    region: "ir",
+    mode: "quick",
+    progress: { phase: "", completed: 0, total: 100, message: "", running: false },
+    canExportHtml: false,
+    vpnActiveWarning: false,
+  });
   // The nodes the Servers page is looking at, and which subscription they came
   // from. The dashboard always shows the selected subscription; Servers may be
   // browsing another, which is the whole point of the picker there.
@@ -948,6 +960,10 @@ function App() {
       .getValidatorState()
       .then(applyValidatorState)
       .catch((err) => showError(messageFromError(err)));
+    backend
+      .getFilterNetState()
+      .then(setFilternetState)
+      .catch(() => {});
 
     const flushRuntimeLogs = () => {
       const batch = runtimeLogBufferRef.current.splice(0);
@@ -1022,6 +1038,10 @@ function App() {
       onRuntimeEvent<AppState>("app:state", applyState),
       onRuntimeEvent<ValidatorStateUpdate>("validator:state", applyValidatorState),
       onRuntimeEvent<ValidatorStateUpdate>("validator:progress", applyValidatorState),
+      onRuntimeEvent<FilterNetState>("filternet:state", setFilternetState),
+      onRuntimeEvent<FilterNetProgress>("filternet:progress", (progress) => {
+        setFilternetState((current) => ({ ...current, progress }));
+      }),
       onRuntimeEvent<string>("runtime:error", showError),
       // Something worth saying that is not a failure — a connection that came
       // up while something around it did not. It must not use showError, or a
@@ -1193,6 +1213,19 @@ function App() {
 
               {activePage === "logs" && (
                 <LogsPage runtime={state.runtime} runtimeType="v2ray" onState={applyState} onError={showError} t={t} />
+              )}
+
+              {activePage === "filternet" && (
+                <FilterNetPanel
+                  state={filternetState}
+                  vpnConnected={state.runtime.status === "connected"}
+                  language={language}
+                  onState={setFilternetState}
+                  onAppState={applyState}
+                  onError={showError}
+                  onSuccess={showSuccess}
+                  t={t}
+                />
               )}
 
               {activePage === "white-ips" && (
@@ -7166,6 +7199,21 @@ function WhiteVPNSettingsPage({
         </div>
         <FieldDescription>{t("settings.tlsIntegrity.description")}</FieldDescription>
         <FieldDescription>{isolateLatin(t("settings.autoEch.description"))}</FieldDescription>
+        <Separator />
+        <div className="grid gap-2">
+          <SettingSwitchRow
+            label={t("settings.smartAdaptive")}
+            checked={draft.smartAdaptive}
+            onCheckedChange={(smartAdaptive) => patchAndSave({ smartAdaptive })}
+          />
+          <FieldDescription>{t("settings.smartAdaptive.description")}</FieldDescription>
+          <div>
+            <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("filternet")}>
+              <Activity className="size-4" />
+              {t("settings.smartAdaptive.openDiagnostics")}
+            </Button>
+          </div>
+        </div>
       </SettingsSection>
 
       <div id="fragment-settings" className="scroll-mt-4">

@@ -29,6 +29,8 @@ import type {
   ChainOptions,
   ChainSettings,
   ChainSlot,
+  FilterNetRegion,
+  FilterNetState,
 } from "./types";
 import type { EngineAvailability, EngineProfile, EngineProfileSummary } from "./engine-profiles";
 
@@ -44,6 +46,13 @@ type AppApi = {
   GetFragmentPresets(): Promise<string[]>;
   GetDefaultFragmentSettings(): Promise<FragmentSettings>;
   ValidateFragmentSettings(settings: FragmentSettings): Promise<FragmentSettings>;
+  GetFilterNetRegions(): Promise<FilterNetRegion[]>;
+  GetFilterNetState(): Promise<FilterNetState>;
+  StartFilterNetScan(region: string, quick: boolean): Promise<FilterNetState>;
+  CancelFilterNetScan(): Promise<FilterNetState>;
+  ApplyFilterNetRecommendation(): Promise<AppState>;
+  ExportFilterNetHTML(): Promise<string>;
+  GetFilterNetSummaryText(): Promise<string>;
   ListEngineProfiles(): Promise<EngineProfileSummary[]>;
   GetEngineProfileForEdit(id: string): Promise<EngineProfile>;
   SaveEngineProfile(rawJSON: string): Promise<EngineProfileSummary>;
@@ -231,6 +240,13 @@ export const backend = {
   getFragmentPresets: () => app().GetFragmentPresets(),
   getDefaultFragmentSettings: () => app().GetDefaultFragmentSettings(),
   validateFragmentSettings: (settings: FragmentSettings) => app().ValidateFragmentSettings(settings),
+  getFilterNetRegions: () => app().GetFilterNetRegions(),
+  getFilterNetState: () => app().GetFilterNetState(),
+  startFilterNetScan: (region: string, quick: boolean) => app().StartFilterNetScan(region, quick),
+  cancelFilterNetScan: () => app().CancelFilterNetScan(),
+  applyFilterNetRecommendation: () => app().ApplyFilterNetRecommendation(),
+  exportFilterNetHtml: () => app().ExportFilterNetHTML(),
+  getFilterNetSummaryText: () => app().GetFilterNetSummaryText(),
   getPrivacyPolicyVersion: () => app().GetPrivacyPolicyVersion(),
   acceptPrivacyPolicy: () => app().AcceptPrivacyPolicy(),
   getAppVersion: () => app().GetAppVersion(),
