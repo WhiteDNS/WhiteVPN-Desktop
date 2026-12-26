@@ -1,24 +1,305 @@
-name: WhiteVPN Desktop Release Builds
+name: Desktop CI and Release
 
 on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       version:
-        description: "Desktop release version. Defaults to the v* tag suffix or the Makefile default."
-        required: false
+        description: Desktop version (for example, 1.0.27 or 1.0.27-rc.1).
         type: string
-  push:
-    tags:
-      - "v*"
+        required: true
+      publish_release:
+        description: Publish the verified packages to GitHub Releases.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  plan:
+    name: Resolve package version
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Invalid desktop version: $version"
+            exit 1
+          fi
+          tag="v$version"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$PUBLISH_RELEASE" == true ]]; then
+            if git ls-remote --exit-code origin "refs/tags/$tag"; then
+              echo "::error::Tag $tag already exists"
+              exit 1
+            elif [[ $? != 2 ]]; then
+              echo "::error::Could not verify whether tag $tag exists"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  go:
+    name: Go (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # All three, because a good deal of this code only exists on one of them
+        # — the system proxy, the tunnel, elevation — and a test that only ever
+        # runs on the developer's machine is a test for that machine. Several
+        # tests skip themselves off their own platform, which is exactly why the
+        # other platforms have to be here.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.5"
+          cache-dependency-path: desktop/go.sum
+
+      # WebKit and GTK, which the Wails bindings need to compile on Linux.
+      # Without them the build fails for want of a header rather than for
+      # anything to do with the change under test.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      # main.go embeds frontend/dist, which is a build artifact and is not in the
+      # repository — so `go build` fails on a fresh checkout for want of a
+      # directory that only exists after the frontend has been built. It passed
+      # on the machine this was written on because that machine had one left
+      # over, which is the exact class of thing CI is for, and this was the first
+      # thing it caught.
+      #
+      # A placeholder rather than a real frontend build: this job compiles Go and
+      # runs Go tests, and what is inside the bundle makes no difference to
+      # either. The frontend job below builds it properly, and the package
+      # job ships what that produces.
+      - name: Placeholder for the embedded frontend
+        working-directory: desktop
+        shell: bash
+        run: |
+          mkdir -p frontend/dist
+          echo '<!doctype html><title>ci placeholder</title>' > frontend/dist/index.html
+
+      - name: Build
+        working-directory: desktop
+        run: go build ./...
+
+      - name: Vet
+        working-directory: desktop
+        run: go vet ./internal/... .
+
+      # -race on Linux only: it is the slowest of the three and the concurrency
+      # this app has — the health watchdog, the traffic sampler, the seeding —
+      # is not platform-specific, so running it once is enough to catch it.
+      - name: Test
+        working-directory: desktop
+        run: go test ${{ runner.os == 'Linux' && '-race' || '' }} ./internal/... .
+
+      # The macOS proxy rules rest on two claims about `networksetup` that Apple
+      # does not document: whether the server address survives switching the
+      # proxy off, and whether the bypass list can be read back at all. Both were
+      # settled by reading its behaviour out of our own source, because there is
+      # no Mac here to ask.
+      #
+      # A hosted runner is a real Mac that can be asked, and it is the only place
+      # this belongs: the test reconfigures the machine's own network settings,
+      # and an ephemeral runner is where being wrong about the restore costs
+      # nothing. It is skipped everywhere else unless the variable is set by hand.
+      - name: Ask a real Mac about its proxy settings
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        env:
+          WHITEVPN_SYSPROXY_INTEGRATION: "1"
+        run: go test -v -run OnARealMac ./internal/sysproxy/
+
+  cross-compile:
+    name: Cross-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.5"
+          cache-dependency-path: desktop/go.sum
+
+      # The platform-specific files are the ones most likely to be broken by a
+      # change made elsewhere, and they are invisible until something builds for
+      # that platform. This catches a Windows-only or Linux-only file that no
+      # longer compiles without waiting for a release to find out.
+      - name: Build the platform packages for every target
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            echo "==> $target"
+            GOOS="${target%/*}" GOARCH="${target#*/}" go build ./internal/...
+          done
+
+  engine:
+    name: Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.5"
+          cache-dependency-path: desktop/go.sum
+
+      # The engine is the one part of this system nothing automated ever
+      # touched. It is built from pinned mihomo and FlClash sources at package
+      # time, ships as a separate binary, and carries every byte of a user's
+      # traffic — and the five tests that talk to a real one skipped in CI,
+      # silently, because the binary was never there to talk to.
+      #
+      # That made a green tick on an engine version bump mean nothing about the
+      # engine. The tests exist and are good; they just had nothing to run
+      # against.
+      #
+      # Keyed on the setup script because that is where the versions are pinned,
+      # so moving MIHOMO_TAG or either commit rebuilds instead of quietly
+      # testing the old engine against the new pins — which would be worse than
+      # not testing at all.
+      - name: Cache the engine sources and binary
+        uses: actions/cache@v4
+        with:
+          path: |
+            desktop/third_party/flclash-whitevpn
+            desktop/cores
+          key: engine-${{ runner.os }}-${{ hashFiles('desktop/scripts/setup-mihomo-core.sh', 'desktop/scripts/build-mihomo-core.sh', 'desktop/scripts/mihomo-pins.sh', 'desktop/scripts/prepare-mihomo-amneziawg.sh', 'desktop/native/engines/mihomo-amneziawg-v3.patch') }}
+
+      - name: Build the engine
+        working-directory: desktop
+        run: make mihomo-core TARGET_GOOS=linux TARGET_GOARCH=amd64
+
+      # Proves the binary is the one the tests will find, and says which version
+      # was built — so a log from a failed run identifies the engine without
+      # anyone having to work it out from the pins.
+      - name: Report what was built
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          ls -l cores/
+          ./cores/mihomo-linux-amd64 -v || true
+
+      # -run is deliberately absent: this runs the engine package's whole suite,
+      # so the tests that were skipping are simply no longer skipping.
+      - name: Test against the real engine
+        working-directory: desktop
+        run: go test -v ./internal/engine/
+
+      # Whether the Linux tunnel actually comes up rests on two things nobody
+      # here can try by hand: that CAP_NET_ADMIN by way of a root process lets
+      # mihomo create the adapter, and that `ip route get` reads back correctly
+      # from whatever mechanism mihomo used to install its routes. The comment
+      # on TunOptions.StrictRoute says that is "unreachable policy rules" on
+      # Linux rather than routes attached to the device the way Windows does
+      # it — so a plain `ip route show dev` could easily be asking the wrong
+      # question and answering it confidently.
+      #
+      # A hosted Linux runner is a real Linux machine, so it is asked directly.
+      # Run as root rather than through pkexec: pkexec needs a polkit agent and
+      # an interactive session a runner has neither of, but elevate_linux.go
+      # already takes a direct path when the caller is root, which is the same
+      # code a desktop session reaches once its own prompt is answered.
+      #
+      # Compiled unprivileged and only then run under sudo, so root never needs
+      # its own module cache or network access — it gets a finished binary with
+      # nothing left to fetch or build.
+      - name: Ask a real Linux machine whether the tunnel comes up
+        working-directory: desktop
+        env:
+          WHITEVPN_TUN_INTEGRATION: "1"
+        run: |
+          go test -c -o /tmp/whitevpn-tun-integration ./internal/engine/
+          # From the package's own directory, because corePath resolves the
+          # engine binary relative to it (../../cores). `go test` sets that
+          # working directory itself; a compiled binary run from anywhere else
+          # looks for the core outside the repository and skips for want of it,
+          # which reads as a pass.
+          cd internal/engine
+          sudo --preserve-env=WHITEVPN_TUN_INTEGRATION /tmp/whitevpn-tun-integration -test.v -test.run OnARealLinuxMachine
+
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/frontend/package-lock.json
+
+      - name: Install
+        working-directory: desktop/frontend
+        run: npm ci
+
+      # The type check is the one that has caught real mistakes: a binding added
+      # in Go and not in wails.ts, a translation key used before it exists.
+      - name: Type check
+        working-directory: desktop/frontend
+        run: npx tsc --noEmit
+
+      - name: Build
+        working-directory: desktop/frontend
+        run: npm run build
+
+  secrets:
+    name: No secrets in source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The catalogue's key sat in a public file from the first commit until it
+      # was moved into the build. Nothing stopped it going back except noticing,
+      # so this notices.
+      - name: The catalogue credentials must come from the build, not the source
+        run: |
+          set -euo pipefail
+          # Tests are excluded: one of them sets the address to a stand-in so it
+          # can check the real one never reaches the saved state, which is the
+          # opposite of the mistake being looked for.
+          if grep -rnE 'whiteDNSVPNSubscription(Key|URL)[[:space:]]*=[[:space:]]*"[^"]+"' desktop \
+              --include='*.go' --exclude='*_test.go'; then
+            echo "::error::A catalogue URL or key is hard-coded above. They are injected at link time; see desktop/Makefile."
+            exit 1
+          fi
+          echo "clean"
+
   build:
+    needs: [plan, go, cross-compile, engine, frontend, secrets]
     name: ${{ matrix.artifact }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -26,22 +307,22 @@ jobs:
       matrix:
         include:
           - artifact: whitevpn-desktop-macos-amd64
-            os: macos-latest
+            os: macos-15-intel
             kind: macos
             platform: darwin/amd64
             arch: amd64
           - artifact: whitevpn-desktop-macos-arm64
-            os: macos-latest
+            os: macos-15-intel
             kind: macos
             platform: darwin/arm64
             arch: arm64
           - artifact: whitevpn-desktop-windows-x64
-            os: macos-latest
+            os: macos-15-intel
             kind: windows
             platform: windows/amd64
             arch: amd64
           - artifact: whitevpn-desktop-windows-arm64-windows-on-arm
-            os: macos-latest
+            os: macos-15-intel
             kind: windows
             platform: windows/arm64
             arch: arm64
@@ -82,22 +363,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-
-      - name: Resolve desktop version
-        id: desktop-version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
-        run: |
-          set -euo pipefail
-          version="$INPUT_VERSION"
-          if [ -z "$version" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          fi
-          if [ -z "$version" ]; then
-            version="1.0.0-beta2"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Setup Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -152,16 +417,16 @@ jobs:
           set -euo pipefail
           case "${{ matrix.kind }}" in
             macos)
-              make -C desktop VERSION="${{ steps.desktop-version.outputs.version }}" package-mac MACOS_PLATFORMS="${{ matrix.platform }}" MACOS_CLIENT_ARCH="${{ matrix.arch }}"
+              make -C desktop VERSION="${{ needs.plan.outputs.version }}" package-mac MACOS_PLATFORMS="${{ matrix.platform }}" MACOS_CLIENT_ARCH="${{ matrix.arch }}"
               ;;
             windows)
-              make -C desktop VERSION="${{ steps.desktop-version.outputs.version }}" package-windows WINDOWS_PLATFORMS="${{ matrix.platform }}" WINDOWS_CLIENT_ARCH="${{ matrix.arch }}"
+              make -C desktop VERSION="${{ needs.plan.outputs.version }}" package-windows WINDOWS_PLATFORMS="${{ matrix.platform }}" WINDOWS_CLIENT_ARCH="${{ matrix.arch }}"
               ;;
             linux)
-              make -C desktop VERSION="${{ steps.desktop-version.outputs.version }}" package-linux LINUX_PLATFORMS="${{ matrix.platform }}" LINUX_CLIENT_ARCH="${{ matrix.arch }}" LINUX_GO_TAGS="${{ matrix.linux_tags }}"
+              make -C desktop VERSION="${{ needs.plan.outputs.version }}" package-linux LINUX_PLATFORMS="${{ matrix.platform }}" LINUX_CLIENT_ARCH="${{ matrix.arch }}" LINUX_GO_TAGS="${{ matrix.linux_tags }}"
               ;;
           esac
-          make -C desktop VERSION="${{ steps.desktop-version.outputs.version }}" stage-artifacts PLATFORM="${{ matrix.artifact }}"
+          make -C desktop VERSION="${{ needs.plan.outputs.version }}" stage-artifacts PLATFORM="${{ matrix.artifact }}"
 
       - name: Archive package
         id: archive
@@ -170,7 +435,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           source_dir="desktop/build/releases/${{ matrix.artifact }}"
-          desktop_version="${{ steps.desktop-version.outputs.version }}"
+          desktop_version="${{ needs.plan.outputs.version }}"
           asset_platform="${{ matrix.artifact }}"
           asset_platform="${asset_platform#whitevpn-desktop-}"
           paths=""
@@ -237,7 +502,7 @@ jobs:
   # rather than building the app a second time.
   msi:
     name: whitevpn-desktop-windows-msi
-    needs: build
+    needs: [plan, build]
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -250,22 +515,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Resolve desktop version
-        id: desktop-version
-        shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
-        run: |
-          set -euo pipefail
-          version="$INPUT_VERSION"
-          if [ -z "$version" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
-          fi
-          if [ -z "$version" ]; then
-            version="1.0.0-beta2"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Download the built application
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -284,16 +533,22 @@ jobs:
           wix extension add -g WixToolset.UI.wixext/5.0.2
           wix extension add -g WixToolset.Util.wixext/5.0.2
 
+      - name: Extract Windows application
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem -LiteralPath downloaded -Filter '*.zip' -File)
+          if ($archives.Count -ne 1) { throw "Expected exactly one Windows ZIP" }
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath desktop/build/bin -Force
+
       - name: Build the MSI
         shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          MSI_ARCH: ${{ matrix.arch }}
+          ARTIFACT: ${{ matrix.artifact }}
         run: |
           set -euo pipefail
-          mkdir -p desktop/build/bin
-          # The build job uploaded a zip; the MSI needs what is inside it.
-          unzip -o downloaded/*.zip -d desktop/build/bin
-          ls -lh desktop/build/bin
-          make -C desktop VERSION="${{ steps.desktop-version.outputs.version }}" package-windows-msi             MSI_ARCH="${{ matrix.arch }}"             MSI_ASSET_SUFFIX="$(echo '${{ matrix.artifact }}' | sed 's/^whitevpn-desktop-//')"
-          ls -lh desktop/build/releases/*.msi
+          WINDOWS_ASSET_SUFFIX="${ARTIFACT#whitevpn-desktop-}" ./desktop/scripts/package-windows-msi.sh
 
       - name: Upload the MSI
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -302,34 +557,68 @@ jobs:
           path: desktop/build/releases/*.msi
           if-no-files-found: error
 
+  verify:
+    name: Verify desktop packages
+    needs: [plan, build, msi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: whitevpn-desktop-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify archive integrity and expected packages
+        working-directory: release-assets
+        shell: bash
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          prefix="WhiteVPN-Desktop-$VERSION"
+          for target in macos-amd64 macos-arm64 windows-x64 windows-arm64-windows-on-arm; do
+            unzip -tq "$prefix-$target.zip"
+          done
+          for target in windows-x64 windows-arm64-windows-on-arm; do
+            test -s "$prefix-$target.msi"
+          done
+          for target in linux-amd64 linux-amd64-webkit40 linux-arm64; do
+            tar -tzf "$prefix-$target.tar.gz" >/dev/null
+            dpkg-deb --info "$prefix-$target.deb" >/dev/null
+            test -s "$prefix-$target.rpm"
+          done
+          test -s "$prefix-linux-amd64.AppImage"
+          sha256sum -- * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: whitevpn-desktop-checksums
+          path: release-assets/SHA256SUMS.txt
+          if-no-files-found: error
+
   publish:
-    name: Publish release assets
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, msi]
-    runs-on: ubuntu-22.04
+    name: Publish desktop release
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    needs: [plan, verify]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download packages
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
+          pattern: whitevpn-desktop-*
           path: release-assets
           merge-multiple: true
-
-      - name: List release assets
-        run: find release-assets -maxdepth 1 -type f -print | sort
-
-      - name: Publish GitHub release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
-        with:
-          files: release-assets/*
-          # A tag carrying a pre-release suffix — v1.0.21-rc1, v1.1.0-beta2 —
-          # publishes as a pre-release, and nothing else does.
-          #
-          # This is not housekeeping. The app's update check reads
-          # /releases/latest and refuses drafts and pre-releases, and GitHub
-          # leaves pre-releases out of that endpoint entirely. So the flag is
-          # what decides whether a tag pushed to try something out becomes an
-          # update prompt on every installation, and leaving it unset left that
-          # to the action's default rather than to the tag.
-          prerelease: ${{ contains(github.ref_name, '-') }}
+      - name: Publish the verified assets
+        shell: bash
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            flags=(--prerelease)
+          else
+            flags=(--latest)
+          fi
+          gh release create "$RELEASE_TAG" ./* --repo "$GITHUB_REPOSITORY"             --target "$GITHUB_SHA" --generate-notes "${flags[@]}"
