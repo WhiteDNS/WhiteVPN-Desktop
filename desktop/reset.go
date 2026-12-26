@@ -111,6 +111,7 @@ func (a *App) resetAppDataWhileIdle() (model.AppState, error) {
 
 	a.forgetAllCachedNodes()
 	a.clearProxyCountryCache()
+	a.resetFilterNetState()
 
 	a.appendRuntimeLog("app data reset; everything is back to a fresh install")
 	a.emit("runtime:state", a.currentRuntime())

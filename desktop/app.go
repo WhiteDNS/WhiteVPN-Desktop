@@ -15,6 +15,7 @@ import (
 
 	"whitevpn-desktop/internal/appdata"
 	"whitevpn-desktop/internal/engineprofiles"
+	"whitevpn-desktop/internal/filternetdiag"
 	"whitevpn-desktop/internal/firewall"
 	"whitevpn-desktop/internal/model"
 	"whitevpn-desktop/internal/profiles"
@@ -108,6 +109,13 @@ type App struct {
 
 	proxyCountryMu    sync.Mutex
 	proxyCountryCache map[string]proxyCountryCacheEntry
+
+	filternetMu      sync.Mutex
+	filternetState   filternetdiag.State
+	filternetCancel  context.CancelFunc
+	filternetRunID   int64
+	filternetOutcome *filternetdiag.ScanOutcome
+	filternetCache   *filternetdiag.Cache
 }
 
 func NewApp() (*App, error) {
@@ -143,6 +151,8 @@ func newAppInConfigDir(configDir string) (*App, error) {
 		validatorResultsDir: filepath.Join(configDir, validatorResultsDirName),
 		firewallChecker:     firewall.Detect,
 		proxyCountryCache:   map[string]proxyCountryCacheEntry{},
+		filternetState:      filternetdiag.IdleState(),
+		filternetCache:      filternetdiag.NewCache(configDir),
 	}
 	state, err := store.Load()
 	if err != nil {
@@ -225,10 +235,12 @@ func (a *App) startup(ctx context.Context) {
 	a.startTray()
 	a.emit("runtime:state", a.currentRuntime())
 	a.emit("validator:state", a.GetValidatorState())
+	a.emit("filternet:state", a.GetFilterNetState())
 }
 
 func (a *App) shutdown(ctx context.Context) {
 	systray.Quit()
+	a.CancelFilterNetScan()
 	a.stopMihomo()
 	_ = a.CancelV2RayProfileTests()
 	_, _ = a.CancelValidatorScan()

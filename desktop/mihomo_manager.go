@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"whitevpn-desktop/internal/engineprofiles"
+	"whitevpn-desktop/internal/filternetdiag"
 	"whitevpn-desktop/internal/mihomoconf"
 	"whitevpn-desktop/internal/model"
 	"whitevpn-desktop/internal/session"
@@ -130,6 +131,38 @@ func (b *mihomoBackend) prepare(ctx context.Context, p sessionmanager.Plan) (ses
 		VerifyTLSIntegrity: settings.TLSIntegrityEnabled, Noise: amneziaNoiseFor(settings), FrontingIP: fronting,
 		Fragments: settings.Fragments, AutoECH: settings.AutoECH,
 		DNSPrivacy: dnsPrivacyMode(settings.DNSPrivacy.Mode), DoHURL: settings.DNSPrivacy.DoHURL, DoTEndpoint: settings.DNSPrivacy.DoTEndpoint, Tun: tunOptionsFor(settings)}
+	if settings.SmartAdaptive && !chain.Active() {
+		summary := a.preflightFilterNet(ctx)
+		plan := filternetdiag.BuildAdaptivePlan(summary, settings)
+		if len(plan) > 0 {
+			stage1 := plan[0]
+			opts.Fragments = stage1.Fragments
+			opts.AutoECH = stage1.AutoECH
+			opts.DNSPrivacy = stage1.DNSPrivacy
+			opts.DoHURL = stage1.DoHURL
+			opts.DoTEndpoint = stage1.DoTEndpoint
+			opts.FrontingIP = stage1.FrontingIP
+			opts.DeprioritizeUDP = stage1.DeprioritizeUDP
+			opts.PreferPort443 = stage1.PreferPort443
+			stages := make([]session.AdaptiveStage, 0, len(plan))
+			for _, st := range plan {
+				stages = append(stages, session.AdaptiveStage{
+					Name:            st.Name,
+					Fragments:       st.Fragments,
+					AutoECH:         st.AutoECH,
+					DNSPrivacy:      st.DNSPrivacy,
+					DoHURL:          st.DoHURL,
+					DoTEndpoint:     st.DoTEndpoint,
+					FrontingIP:      st.FrontingIP,
+					DeprioritizeUDP: st.DeprioritizeUDP,
+					PreferPort443:   st.PreferPort443,
+				})
+			}
+			opts.AdaptiveStages = stages
+			a.appendRuntimeLog(fmt.Sprintf("FilterNet adaptive: %d stage(s) prepared (stage1=%s frag=%t ech=%t dns=%s deprioUdp=%t prefer443=%t)",
+				len(stages), stage1.Name, stage1.Fragments.Enabled, stage1.AutoECH, stage1.DNSPrivacy, stage1.DeprioritizeUDP, stage1.PreferPort443))
+		}
+	}
 	p.Mode = "proxy"
 	if settings.TunEnabled {
 		p.Mode = "tun"
@@ -291,9 +324,11 @@ func (a *App) syncManagedRuntimeLocked() {
 	a.state.Runtime.ReleasePending = snapshot.ReleasePending
 	a.state.Runtime.ActiveSourceID = ""
 	a.state.Runtime.FragmentMode = ""
+	a.state.Runtime.AdaptiveStage = ""
 	if snapshot.Phase == sessionmanager.Connected {
 		if current := a.mihomo.current(); current != nil {
 			a.state.Runtime.FragmentMode = current.FragmentMode()
+			a.state.Runtime.AdaptiveStage = current.AdaptiveStage()
 		}
 	}
 	a.state.Runtime.EngineProfileID = ""
@@ -317,6 +352,8 @@ func (a *App) syncManagedRuntimeLocked() {
 			if reason := a.lastPreflightReason(); reason != "" {
 				message = reason
 			}
+		} else if a.suggestsEmergencyEngine() {
+			message = "Connection failed under severe filtering; try the Psiphon or Tor engine in Settings"
 		}
 		if snapshot.ReleasePending {
 			message = "Connection resources could not be confirmed released; disconnect again before reconnecting"

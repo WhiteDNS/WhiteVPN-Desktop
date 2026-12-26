@@ -114,6 +114,15 @@ type Options struct {
 	// nodes are reached directly.
 	FrontingIP string
 
+	// DeprioritizeUDP and PreferPort443 stably reorder subscription proxies
+	// without dropping any node when FilterNet detects UDP/QUIC or alt-port blocking.
+	DeprioritizeUDP bool
+	PreferPort443   bool
+
+	// AdaptiveStages, when non-empty, drives Smart Adaptive Connect escalation
+	// with confirmed cleanup between stages (replacing nested fragment fallback).
+	AdaptiveStages []AdaptiveStage
+
 	// CoreStdout and CoreStderr receive the engine's own output. Some startup
 	// failures are only ever printed there.
 	CoreStdout io.Writer
@@ -122,6 +131,19 @@ type Options struct {
 	// PipeSecurityDescriptor widens the Windows control channel for unelevated
 	// development. Leave empty in production.
 	PipeSecurityDescriptor string
+}
+
+// AdaptiveStage represents one FilterNet-driven connection attempt configuration.
+type AdaptiveStage struct {
+	Name            string
+	Fragments       fragment.Settings
+	AutoECH         bool
+	DNSPrivacy      mihomoconf.DNSPrivacyMode
+	DoHURL          string
+	DoTEndpoint     string
+	FrontingIP      string
+	DeprioritizeUDP bool
+	PreferPort443   bool
 }
 
 func (o Options) Clone() Options {
@@ -133,6 +155,7 @@ func (o Options) Clone() Options {
 	o.Chain.Entries = append([]string(nil), o.Chain.Entries...)
 	o.Chain.Exits = append([]string(nil), o.Chain.Exits...)
 	o.Bypass = append([]string(nil), o.Bypass...)
+	o.AdaptiveStages = append([]AdaptiveStage(nil), o.AdaptiveStages...)
 	return o
 }
 
@@ -154,8 +177,9 @@ type Session struct {
 	// seeded is how many of the sampled nodes answered before the group was
 	// selected. It is worth logging: a connect where nothing answered says
 	// something about the network, not about the catalogue.
-	seeded       int
-	fragmentMode string
+	seeded        int
+	fragmentMode  string
+	adaptiveStage string
 
 	// ech names the nodes whose configuration dials them with ECH.
 	ech map[string]bool
@@ -174,6 +198,9 @@ func (s *Session) Seeded() int { return s.seeded }
 
 // FragmentMode is the variant that actually connected, including fallback.
 func (s *Session) FragmentMode() string { return s.fragmentMode }
+
+// AdaptiveStage is the FilterNet adaptive stage that actually connected.
+func (s *Session) AdaptiveStage() string { return s.adaptiveStage }
 
 // ECH reports whether the named node is dialled with ECH.
 func (s *Session) ECH(name string) bool { return s.ech[name] }
@@ -276,6 +303,9 @@ func Connect(ctx context.Context, opts Options) (*Session, error) {
 // ConnectOwned transfers partial startup ownership to the caller on failure.
 // The main connection manager must join Stop before allowing another owner.
 func ConnectOwned(ctx context.Context, opts Options) (*Session, error) {
+	if len(opts.AdaptiveStages) > 0 {
+		return connectAdaptiveStages(ctx, opts, connectOwnedOnce)
+	}
 	return connectFragmentVariants(ctx, opts, connectOwnedOnce)
 }
 
@@ -777,6 +807,9 @@ func PrepareConfig(opts Options) (string, []string, error) {
 			// address rather than dropped: a front that covers most of the list is
 			// better than a list cut down to what it covers.
 			proxies, _ = mihomoconf.FrontProxies(proxies, opts.FrontingIP)
+		}
+		if !opts.Chain.Active() && (opts.DeprioritizeUDP || opts.PreferPort443) {
+			proxies = mihomoconf.PrioritizeProxies(proxies, opts.DeprioritizeUDP, opts.PreferPort443)
 		}
 		// Share links, which is what the WhiteDNS catalogue is. They carry nodes
 		// only, so the groups and rule have to be generated around them.

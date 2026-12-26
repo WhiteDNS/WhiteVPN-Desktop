@@ -165,6 +165,7 @@ type WhiteVPNSettings struct {
 	// Settings sections, in the order the phone shows them.
 	TLSIntegrityEnabled bool                 `json:"tlsIntegrityEnabled"`
 	AutoECH             bool                 `json:"autoEch"`
+	SmartAdaptive       bool                 `json:"smartAdaptive"`
 	Fragments           fragment.Settings    `json:"fragments"`
 	AmneziaNoise        AmneziaNoiseSettings `json:"amneziaNoise"`
 	FrontingIPs         []string             `json:"frontingIps"`
@@ -260,6 +261,7 @@ func DefaultWhiteVPNSettings() WhiteVPNSettings {
 		DirectRouting:       DefaultDirectRouting(),
 		TLSIntegrityEnabled: false,
 		AutoECH:             true,
+		SmartAdaptive:       true,
 		Fragments:           fragment.Default(),
 		AmneziaNoise: AmneziaNoiseSettings{
 			Enabled: false,
@@ -310,6 +312,7 @@ func (s *WhiteVPNSettings) UnmarshalJSON(data []byte) error {
 		*alias
 		SetSystemProxy *bool `json:"setSystemProxy"`
 		AutoECH        *bool `json:"autoEch"`
+		SmartAdaptive  *bool `json:"smartAdaptive"`
 	}{alias: (*alias)(s)}
 
 	if err := json.Unmarshal(data, &probe); err != nil {
@@ -317,6 +320,7 @@ func (s *WhiteVPNSettings) UnmarshalJSON(data []byte) error {
 	}
 	s.SetSystemProxy = probe.SetSystemProxy == nil || *probe.SetSystemProxy
 	s.AutoECH = probe.AutoECH == nil || *probe.AutoECH
+	s.SmartAdaptive = probe.SmartAdaptive == nil || *probe.SmartAdaptive
 	return nil
 }
 

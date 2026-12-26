@@ -338,6 +338,7 @@ type RuntimeStatus struct {
 	ReleasePending    bool   `json:"releasePending,omitempty"`
 	ActiveSourceID    string `json:"activeSourceId,omitempty"`
 	FragmentMode      string `json:"fragmentMode,omitempty"`
+	AdaptiveStage     string `json:"adaptiveStage,omitempty"`
 	Status            string `json:"status"`
 	// EngineProfileID is the engine profile carrying the connection, when the
 	// route is an engine rather than a subscription.
